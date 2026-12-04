@@ -566,3 +566,70 @@
 .adm-anuncio__selos .adm-selo {
   margin: 0;
 }
+
+/* Importação em lote */
+.adm-importar-passos {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.adm-dicas {
+  padding-left: 20px;
+  list-style: disc;
+  color: var(--cinza-texto);
+  font-size: 14px;
+}
+.adm-importar-botoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.adm-importar-resumo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.adm-importar-resumo .adm-selo {
+  margin: 0;
+}
+.adm-importar-tabela {
+  max-height: 55vh;
+  overflow: auto;
+  border: 1px solid #e3e9e1;
+  border-radius: 12px;
+}
+.adm-importar-tabela thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #fff;
+}
+.adm-importar-tabela td:first-child,
+.adm-importar-tabela th:first-child {
+  width: 36px;
+}
+.adm-importar-tabela input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--verde-escuro);
+}
+.importar--existe td {
+  color: #8a968c;
+}
+.importar--erro td {
+  background: #fff6f6;
+}
+.adm-importar-aviso {
+  margin-top: 4px;
+  color: #8a5a00;
+  font-size: 12px;
+}
+.adm-selo--erro {
+  background: #fdecec;
+  color: #a12020;
+}
+.adm-contagem .adm-link {
+  padding: 0;
+  font-size: 13px;
+}

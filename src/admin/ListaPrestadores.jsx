@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react';
 import { semAcento, comparar, compararNomes, formatarTelefone } from '../lib/texto';
 import FormPrestador from './FormPrestador';
+import ImportarPrestadores from './ImportarPrestadores';
+import { gerarCsv, baixarArquivo } from './csv';
 
 const POR_PAGINA = 50;
 
-export default function ListaPrestadores({ dados, onAlterar }) {
+export default function ListaPrestadores({ dados, onAlterar, onImportar }) {
   const [busca, setBusca] = useState('');
   const [cidade, setCidade] = useState('');
   const [status, setStatus] = useState('todos');
   const [pagina, setPagina] = useState(1);
   const [editando, setEditando] = useState(null); // objeto ou 'novo'
+  const [importando, setImportando] = useState(false);
 
   const anuncios = useMemo(() => new Map(dados.anuncios.map((a) => [a.id, a])), [dados.anuncios]);
   const cidades = useMemo(() => [...new Set(dados.prestadores.map((p) => p.cidade))].sort(comparar), [dados.prestadores]);
@@ -33,6 +36,19 @@ export default function ListaPrestadores({ dados, onAlterar }) {
   const visiveis = lista.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
   const filtrar = (fn) => (e) => (fn(e.target.value), setPagina(1));
 
+  /** Baixa a lista filtrada no mesmo formato da importação (dá para editar no Excel) */
+  const exportar = () => {
+    const cols = ['nome', 'especialidade', 'cidade', 'endereco', 'bairro', 'telefone1', 'telefone2', 'telefone3', 'observacao', 'ativo'];
+    const linhasCsv = lista.map((p) => ({
+      ...p,
+      telefone1: formatarTelefone(p.telefones?.[0] || ''),
+      telefone2: formatarTelefone(p.telefones?.[1] || ''),
+      telefone3: formatarTelefone(p.telefones?.[2] || ''),
+      ativo: p.ativo === false ? 'não' : 'sim',
+    }));
+    baixarArquivo(`prestadores-${new Date().toISOString().slice(0, 10)}.csv`, gerarCsv(cols, linhasCsv));
+  };
+
   return (
     <section className="adm-bloco">
       <div className="adm-barra">
@@ -47,12 +63,18 @@ export default function ListaPrestadores({ dados, onAlterar }) {
           <option value="inativos">Só inativos</option>
           <option value="notas">Com nota interna (revisar)</option>
         </select>
+        <button className="botao botao--contorno botao--pequeno" onClick={() => setImportando(true)}>
+          Importar planilha
+        </button>
         <button className="botao botao--verde botao--pequeno" onClick={() => setEditando('novo')}>
           + Novo prestador
         </button>
       </div>
 
-      <p className="adm-contagem">{lista.length} prestador(es)</p>
+      <p className="adm-contagem">
+        {lista.length} prestador(es) ·{' '}
+        <button className="adm-link" onClick={exportar}>baixar esta lista em CSV</button>
+      </p>
 
       <div className="adm-tabela-wrap">
         <table className="adm-tabela">
@@ -89,6 +111,10 @@ export default function ListaPrestadores({ dados, onAlterar }) {
           <span>Página {pag} de {totalPag}</span>
           <button className="adm-link" disabled={pag === totalPag} onClick={() => setPagina(pag + 1)}>Próxima →</button>
         </div>
+      )}
+
+      {importando && (
+        <ImportarPrestadores dados={dados} onFechar={() => setImportando(false)} onImportar={onImportar} />
       )}
 
       {editando && (

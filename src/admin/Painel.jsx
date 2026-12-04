@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import { auth } from './fb';
-import { carregarTudo, salvar, excluir, publicar, importarIniciais, salvarOrdem } from './servico';
+import { carregarTudo, salvar, excluir, publicar, importarIniciais, salvarOrdem, adicionarEmLote } from './servico';
 import ListaPrestadores from './ListaPrestadores';
 import ListaAnuncios from './ListaAnuncios';
 import logo from '../assets/logo.svg';
@@ -46,6 +46,19 @@ export default function Painel({ usuario }) {
       avisar('ok', acao === 'excluir' ? 'Excluído e site atualizado.' : 'Salvo e site atualizado.');
     } catch (e) {
       avisar('erro', 'Salvo, mas o site não foi atualizado: ' + e.message);
+    }
+  };
+
+  /** Importação em lote (planilha CSV) */
+  const importarLote = async (itens) => {
+    await adicionarEmLote(itens);
+    const proximo = { ...dados, prestadores: [...dados.prestadores, ...itens] };
+    setDados(proximo);
+    try {
+      await publicar(proximo);
+      avisar('ok', `${itens.length} prestador(es) adicionados e site atualizado.`);
+    } catch (e) {
+      avisar('erro', 'Prestadores adicionados, mas o site não foi atualizado: ' + e.message);
     }
   };
 
@@ -155,7 +168,11 @@ export default function Painel({ usuario }) {
             </nav>
 
             {aba === 'prestadores' ? (
-              <ListaPrestadores dados={dados} onAlterar={(item, acao) => alterar('prestadores', item, acao)} />
+              <ListaPrestadores
+                dados={dados}
+                onAlterar={(item, acao) => alterar('prestadores', item, acao)}
+                onImportar={importarLote}
+              />
             ) : (
               <ListaAnuncios
                 dados={dados}

@@ -35,6 +35,18 @@ export async function salvar(colecao, item) {
   await setDoc(doc(db, colecao, id), { ...dados, atualizadoEm: serverTimestamp(), atualizadoPor: quem() });
 }
 
+/** Grava vários prestadores novos de uma vez (lotes de 400, limite do Firestore é 500) */
+export async function adicionarEmLote(prestadores) {
+  const agora = serverTimestamp();
+  for (let i = 0; i < prestadores.length; i += 400) {
+    const lote = writeBatch(db);
+    prestadores.slice(i, i + 400).forEach(({ id, ...p }) =>
+      lote.set(doc(db, 'prestadores', id), { ...limparCampos(p), atualizadoEm: agora, atualizadoPor: quem() })
+    );
+    await lote.commit();
+  }
+}
+
 /** Grava a nova ordem dos anúncios (0, 1, 2…) de uma vez só */
 export async function salvarOrdem(anuncios) {
   const lote = writeBatch(db);
@@ -106,5 +118,5 @@ export function novoId(texto) {
   const base = String(texto || 'item')
     .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
-  return `${base}-${Date.now().toString(36)}`;
+  return `${base}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
