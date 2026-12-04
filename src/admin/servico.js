@@ -35,7 +35,7 @@ export async function salvar(colecao, item) {
   await setDoc(doc(db, colecao, id), { ...dados, atualizadoEm: serverTimestamp(), atualizadoPor: quem() });
 }
 
-/** Grava vários prestadores novos de uma vez (lotes de 400, limite do Firestore é 500) */
+/** Grava vários prestadores de uma vez, novos ou atualizados (lotes de 400; o limite do Firestore é 500) */
 export async function adicionarEmLote(prestadores) {
   const agora = serverTimestamp();
   for (let i = 0; i < prestadores.length; i += 400) {

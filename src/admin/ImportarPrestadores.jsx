@@ -15,6 +15,7 @@ const EXEMPLO = [
 
 /** Chave para achar duplicados: ignora acentos, Dr./Dra., pontuação e espaços */
 const chaveNome = (n = '') => semAcento(n).replace(/^\s*dra?\.?\s+/, '').replace(/[^a-z0-9]/g, '');
+const chaveEnd = (e = '') => semAcento(e).replace(/[^a-z0-9]/g, '');
 
 const DDD_PADRAO = '18';
 const normalizarTel = (t) => {
@@ -24,10 +25,30 @@ const normalizarTel = (t) => {
   return d;
 };
 
+const tels = (lista = []) => lista.map(formatarTelefone).join(' · ') || '—';
+
+/** Campos que a substituição troca; o resto (anúncio, nota interna, situação) fica como está */
+const CAMPOS = [
+  ['nome', 'Nome', (v) => v || '—'],
+  ['endereco', 'Endereço', (v) => v || '—'],
+  ['bairro', 'Bairro', (v) => v || '—'],
+  ['telefones', 'Telefones', tels],
+  ['observacao', 'Observação', (v) => v || '—'],
+];
+const igual = (a, b) => (Array.isArray(a) ? (a || []).join() === (b || []).join() : (a || '').trim() === (b || '').trim());
+
+/** O que muda entre o cadastro atual e a linha da planilha (observação vazia na planilha não apaga a atual) */
+function diferencas(atual, novo) {
+  return CAMPOS.filter(([campo]) => {
+    if (campo === 'observacao' && !novo.observacao) return false;
+    return !igual(atual[campo], novo[campo]);
+  }).map(([campo, rotulo, fmt]) => ({ campo, rotulo, de: fmt(atual[campo]), para: fmt(novo[campo]) }));
+}
+
 export default function ImportarPrestadores({ dados, onFechar, onImportar }) {
   const [linhas, setLinhas] = useState(null);
   const [arquivo, setArquivo] = useState('');
-  const [marcados, setMarcados] = useState(new Set());
+  const [acoes, setAcoes] = useState({}); // índice → 'adicionar' | 'ignorar' | 'manter' | 'substituir'
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
 
@@ -36,13 +57,13 @@ export default function ImportarPrestadores({ dados, onFechar, onImportar }) {
     const grupoDaEsp = new Map();
     const espCanonica = new Map(); // "cardiologia" → "Cardiologia"
     const cidCanonica = new Map();
-    const existentes = new Map(); // nome+cidade → [especialidades]
+    const existentes = new Map(); // nome+cidade → [prestadores]
     dados.prestadores.forEach((p) => {
       if (!grupoDaEsp.has(p.especialidade)) grupoDaEsp.set(p.especialidade, p.grupo);
       espCanonica.set(semAcento(p.especialidade), p.especialidade);
       cidCanonica.set(semAcento(p.cidade), p.cidade);
       const k = chaveNome(p.nome) + '|' + semAcento(p.cidade);
-      existentes.set(k, [...(existentes.get(k) || []), p.especialidade]);
+      existentes.set(k, [...(existentes.get(k) || []), p]);
     });
     return { grupoDaEsp, espCanonica, cidCanonica, existentes };
   }, [dados.prestadores]);
@@ -61,6 +82,8 @@ export default function ImportarPrestadores({ dados, onFechar, onImportar }) {
 
       const avisos = [];
       let status = 'novo';
+      let atual = null;
+      let difs = [];
       if (!item.nome || !item.especialidade || !item.cidade) {
         status = 'erro';
         avisos.push('Falta nome, especialidade ou cidade');
@@ -70,24 +93,31 @@ export default function ImportarPrestadores({ dados, onFechar, onImportar }) {
       if (!item.telefones.length) avisos.push('Sem telefone');
 
       const k = chaveNome(item.nome) + '|' + semAcento(item.cidade);
-      const espExistentes = ref.existentes.get(k) || [];
-      const kLinha = k + '|' + semAcento(especialidade) + '|' + semAcento(item.endereco);
+      const mesmoNome = ref.existentes.get(k) || [];
+      const mesmaEsp = mesmoNome.filter((p) => semAcento(p.especialidade) === semAcento(especialidade));
+      const kLinha = k + '|' + semAcento(especialidade) + '|' + chaveEnd(item.endereco);
       if (status !== 'erro') {
-        if (espExistentes.some((e) => semAcento(e) === semAcento(especialidade))) {
-          status = 'existe';
-          avisos.push('Já cadastrado nesta cidade e especialidade');
-        } else if (vistos.has(kLinha)) {
-          status = 'existe';
+        if (vistos.has(kLinha)) {
+          status = 'repetido';
           avisos.push('Repetido dentro da planilha');
-        } else if (espExistentes.length) {
-          avisos.push(`Mesmo nome já cadastrado como ${espExistentes.join(', ')}`);
+        } else if (mesmaEsp.length) {
+          // Com mais de um cadastro (ex.: dois endereços), compara com o de mesmo endereço
+          atual = mesmaEsp.find((p) => chaveEnd(p.endereco) === chaveEnd(item.endereco)) || mesmaEsp[0];
+          difs = diferencas(atual, item);
+          status = difs.length ? 'diferente' : 'igual';
+          if (mesmaEsp.length > 1) avisos.push(`Há ${mesmaEsp.length} cadastros dele nesta especialidade; comparando com o de ${atual.endereco || 'sem endereço'}`);
+        } else if (mesmoNome.length) {
+          avisos.push(`Mesmo nome já cadastrado como ${mesmoNome.map((p) => p.especialidade).join(', ')}`);
         }
-        if (!ref.grupoDaEsp.has(especialidade)) avisos.push('Especialidade nova (vai aparecer no filtro)');
+        if (status === 'novo' && !ref.grupoDaEsp.has(especialidade)) avisos.push('Especialidade nova (vai aparecer no filtro)');
       }
       vistos.add(kLinha);
-      return { i, item, status, avisos };
+      return { i, item, status, avisos, atual, difs };
     });
   };
+
+  const acaoPadrao = (status) =>
+    ({ novo: 'adicionar', diferente: 'manter', igual: 'manter', repetido: 'ignorar', erro: 'ignorar' })[status];
 
   const escolher = async (e) => {
     const arq = e.target.files?.[0];
@@ -111,28 +141,48 @@ export default function ImportarPrestadores({ dados, onFechar, onImportar }) {
       const analisadas = analisar(brutas);
       setLinhas(analisadas);
       setArquivo(arq.name);
-      setMarcados(new Set(analisadas.filter((l) => l.status === 'novo').map((l) => l.i)));
+      setAcoes(Object.fromEntries(analisadas.map((l) => [l.i, acaoPadrao(l.status)])));
     } catch (err) {
       setErro(err.message);
       setLinhas(null);
     }
   };
 
-  const alternar = (i) =>
-    setMarcados((m) => {
-      const n = new Set(m);
-      n.has(i) ? n.delete(i) : n.add(i);
-      return n;
-    });
+  const definir = (i, acao) => setAcoes((a) => ({ ...a, [i]: acao }));
+  const definirTodos = (status, acao) =>
+    setAcoes((a) => ({ ...a, ...Object.fromEntries(linhas.filter((l) => l.status === status).map((l) => [l.i, acao])) }));
+
+  const resumo = useMemo(() => {
+    if (!linhas) return null;
+    const conta = (fn) => linhas.filter(fn).length;
+    return {
+      novos: conta((l) => l.status === 'novo'),
+      diferentes: conta((l) => l.status === 'diferente'),
+      iguais: conta((l) => l.status === 'igual'),
+      erros: conta((l) => l.status === 'erro' || l.status === 'repetido'),
+      adicionar: conta((l) => acoes[l.i] === 'adicionar'),
+      substituir: conta((l) => acoes[l.i] === 'substituir'),
+    };
+  }, [linhas, acoes]);
 
   const importar = async () => {
-    const itens = linhas
-      .filter((l) => marcados.has(l.i))
+    const novos = linhas
+      .filter((l) => acoes[l.i] === 'adicionar')
       .map(({ item }) => ({ ...item, id: novoId(item.nome), notaInterna: '', anuncioId: null, ativo: true }));
+    const substituicoes = linhas
+      .filter((l) => acoes[l.i] === 'substituir' && l.atual)
+      .map(({ item, atual }) => ({
+        ...atual,
+        nome: item.nome,
+        endereco: item.endereco,
+        bairro: item.bairro,
+        telefones: item.telefones,
+        observacao: item.observacao || atual.observacao || '',
+      }));
     setSalvando(true);
     setErro('');
     try {
-      await onImportar(itens);
+      await onImportar(novos, substituicoes);
       onFechar();
     } catch (err) {
       setErro('Erro ao importar: ' + err.message);
@@ -140,16 +190,15 @@ export default function ImportarPrestadores({ dados, onFechar, onImportar }) {
     }
   };
 
-  const contagem = linhas
-    ? {
-        novos: linhas.filter((l) => l.status === 'novo').length,
-        existe: linhas.filter((l) => l.status === 'existe').length,
-        erro: linhas.filter((l) => l.status === 'erro').length,
-      }
-    : null;
+  const total = resumo ? resumo.adicionar + resumo.substituir : 0;
+  const textoBotao = resumo
+    ? [resumo.adicionar && `adicionar ${resumo.adicionar}`, resumo.substituir && `substituir ${resumo.substituir}`]
+        .filter(Boolean)
+        .join(' e ')
+    : '';
 
   return (
-    <Modal titulo="Importar prestadores" onFechar={onFechar} largura={1100}>
+    <Modal titulo="Importar prestadores" onFechar={onFechar} largura={1180}>
       <div className="adm-form adm-form--modal">
         <h2>Importar prestadores em lote</h2>
 
@@ -163,7 +212,10 @@ export default function ImportarPrestadores({ dados, onFechar, onImportar }) {
             <ul className="adm-dicas">
               <li>Telefones podem ir com ou sem formatação. Sem DDD, o sistema assume (18).</li>
               <li>Celulares ganham o botão de WhatsApp automaticamente.</li>
-              <li>Quem já estiver cadastrado (mesmo nome, cidade e especialidade) é detectado e fica desmarcado.</li>
+              <li>
+                Quem já estiver cadastrado (mesmo nome, cidade e especialidade) é detectado. Se os dados forem diferentes,
+                você escolhe entre manter o cadastro atual ou substituir pelos dados da planilha.
+              </li>
             </ul>
             <div className="adm-importar-botoes">
               <button
@@ -183,60 +235,103 @@ export default function ImportarPrestadores({ dados, onFechar, onImportar }) {
 
         {linhas && (
           <>
-            <p className="adm-importar-resumo">
-              <strong>{arquivo}</strong> · {linhas.length} linha(s):{' '}
-              <span className="adm-selo adm-selo--on">{contagem.novos} novos</span>
-              {contagem.existe > 0 && <span className="adm-selo">{contagem.existe} já cadastrados</span>}
-              {contagem.erro > 0 && <span className="adm-selo adm-selo--erro">{contagem.erro} com erro</span>}
+            <div className="adm-importar-resumo">
+              <span>
+                <strong>{arquivo}</strong> · {linhas.length} linha(s):
+              </span>
+              <span className="adm-selo adm-selo--on">{resumo.novos} novos</span>
+              {resumo.diferentes > 0 && <span className="adm-selo adm-selo--alerta">{resumo.diferentes} já cadastrados com dados diferentes</span>}
+              {resumo.iguais > 0 && <span className="adm-selo">{resumo.iguais} já cadastrados iguais</span>}
+              {resumo.erros > 0 && <span className="adm-selo adm-selo--erro">{resumo.erros} com erro ou repetidos</span>}
               <button type="button" className="adm-link" onClick={() => setLinhas(null)}>
                 Trocar arquivo
               </button>
-            </p>
+            </div>
+
+            {resumo.diferentes > 0 && (
+              <div className="adm-importar-lote">
+                <span>Para os {resumo.diferentes} já cadastrados com dados diferentes:</span>
+                <button type="button" className="adm-link" onClick={() => definirTodos('diferente', 'manter')}>
+                  manter todos os atuais
+                </button>
+                <button type="button" className="adm-link" onClick={() => definirTodos('diferente', 'substituir')}>
+                  substituir todos pela planilha
+                </button>
+              </div>
+            )}
+
             <div className="adm-tabela-wrap adm-importar-tabela">
               <table className="adm-tabela">
                 <thead>
                   <tr>
-                    <th>
-                      <input
-                        type="checkbox"
-                        aria-label="Marcar todos"
-                        checked={marcados.size > 0 && marcados.size === linhas.filter((l) => l.status !== 'erro').length}
-                        onChange={(e) =>
-                          setMarcados(e.target.checked ? new Set(linhas.filter((l) => l.status !== 'erro').map((l) => l.i)) : new Set())
-                        }
-                      />
-                    </th>
                     <th>Nome</th>
                     <th>Especialidade</th>
-                    <th>Endereço</th>
-                    <th>Telefones</th>
+                    <th>Dados da planilha</th>
                     <th>Situação</th>
+                    <th>O que fazer</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {linhas.map(({ i, item, status, avisos }) => (
-                    <tr key={i} className={`importar--${status}`} onClick={() => status !== 'erro' && alternar(i)}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={marcados.has(i)}
-                          disabled={status === 'erro'}
-                          onChange={() => alternar(i)}
-                          onClick={(e) => e.stopPropagation()}
-                          aria-label={`Importar ${item.nome}`}
-                        />
-                      </td>
+                  {linhas.map(({ i, item, status, avisos, difs }) => (
+                    <tr key={i} className={`importar--${status} importar--acao-${acoes[i]}`}>
                       <td><strong>{item.nome || '—'}</strong></td>
                       <td>{item.especialidade}</td>
-                      <td>{[item.endereco, item.bairro, item.cidade].filter(Boolean).join(' - ')}</td>
-                      <td>{item.telefones.map(formatarTelefone).join(' · ') || '—'}</td>
+                      <td>
+                        {[item.endereco, item.bairro, item.cidade].filter(Boolean).join(' - ')}
+                        <div className="adm-importar-tel">{tels(item.telefones)}</div>
+                      </td>
                       <td>
                         {status === 'novo' && <span className="adm-selo adm-selo--on">Novo</span>}
-                        {status === 'existe' && <span className="adm-selo">Já existe</span>}
+                        {status === 'diferente' && <span className="adm-selo adm-selo--alerta">Já cadastrado · dados diferentes</span>}
+                        {status === 'igual' && <span className="adm-selo">Já cadastrado · igual</span>}
+                        {status === 'repetido' && <span className="adm-selo adm-selo--erro">Repetido</span>}
                         {status === 'erro' && <span className="adm-selo adm-selo--erro">Erro</span>}
+                        {difs.length > 0 && (
+                          <ul className="adm-importar-difs">
+                            {difs.map((d) => (
+                              <li key={d.campo}>
+                                <strong>{d.rotulo}:</strong> <span className="de">{d.de}</span> → <span className="para">{d.para}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                         {avisos.map((a) => (
                           <div key={a} className="adm-importar-aviso">{a}</div>
                         ))}
+                      </td>
+                      <td>
+                        {status === 'novo' && (
+                          <label className="adm-check adm-check--pequeno">
+                            <input
+                              type="checkbox"
+                              checked={acoes[i] === 'adicionar'}
+                              onChange={(e) => definir(i, e.target.checked ? 'adicionar' : 'ignorar')}
+                            />
+                            Adicionar
+                          </label>
+                        )}
+                        {status === 'diferente' && (
+                          <div className="adm-escolha" role="radiogroup" aria-label={`O que fazer com ${item.nome}`}>
+                            {[
+                              ['manter', 'Manter atual'],
+                              ['substituir', 'Substituir'],
+                              ['adicionar', 'Adicionar como outro endereço'],
+                            ].map(([valor, rotulo]) => (
+                              <button
+                                key={valor}
+                                type="button"
+                                role="radio"
+                                aria-checked={acoes[i] === valor}
+                                className={acoes[i] === valor ? 'ativo' : ''}
+                                onClick={() => definir(i, valor)}
+                              >
+                                {rotulo}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {status === 'igual' && <span className="adm-importar-nada">Nada a fazer</span>}
+                        {(status === 'erro' || status === 'repetido') && <span className="adm-importar-nada">Não será importado</span>}
                       </td>
                     </tr>
                   ))}
@@ -253,8 +348,8 @@ export default function ImportarPrestadores({ dados, onFechar, onImportar }) {
             Cancelar
           </button>
           {linhas && (
-            <button className="botao botao--escuro botao--pequeno" onClick={importar} disabled={salvando || marcados.size === 0}>
-              {salvando ? 'Importando…' : `Adicionar ${marcados.size} prestador(es)`}
+            <button className="botao botao--escuro botao--pequeno" onClick={importar} disabled={salvando || total === 0}>
+              {salvando ? 'Gravando…' : total ? `Confirmar: ${textoBotao}` : 'Nada selecionado'}
             </button>
           )}
         </div>

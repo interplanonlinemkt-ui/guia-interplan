@@ -633,3 +633,78 @@
   padding: 0;
   font-size: 13px;
 }
+
+/* Importação: escolha entre manter e substituir */
+.adm-importar-lote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff8e8;
+  font-size: 14px;
+}
+.adm-importar-lote .adm-link {
+  font-size: 14px;
+}
+.adm-importar-tel {
+  margin-top: 3px;
+  color: var(--cinza-texto);
+  font-size: 13px;
+}
+.adm-importar-difs {
+  margin-top: 6px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.adm-importar-difs .de {
+  color: #8a968c;
+  text-decoration: line-through;
+}
+.adm-importar-difs .para {
+  font-weight: 600;
+}
+.adm-importar-nada {
+  color: #8a968c;
+  font-size: 13px;
+}
+.adm-check--pequeno {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.adm-escolha {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 170px;
+}
+.adm-escolha button {
+  padding: 6px 10px;
+  border: 1.5px solid #cfd8cc;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.adm-escolha button:hover {
+  border-color: var(--verde-escuro);
+}
+.adm-escolha button.ativo {
+  border-color: var(--verde-escuro);
+  background: var(--verde-escuro);
+  color: #fff;
+}
+.importar--acao-ignorar td:not(:last-child),
+.importar--igual td:not(:last-child) {
+  color: #8a968c;
+}
+.importar--diferente {
+  background: #fffcf3;
+}
+.importar--acao-substituir {
+  background: #f1f7ea;
+}

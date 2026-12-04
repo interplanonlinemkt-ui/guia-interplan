@@ -50,13 +50,21 @@ export default function Painel({ usuario }) {
   };
 
   /** Importação em lote (planilha CSV) */
-  const importarLote = async (itens) => {
-    await adicionarEmLote(itens);
-    const proximo = { ...dados, prestadores: [...dados.prestadores, ...itens] };
+  const importarLote = async (novos, substituicoes = []) => {
+    await adicionarEmLote([...novos, ...substituicoes]);
+    const trocados = new Map(substituicoes.map((p) => [p.id, p]));
+    const proximo = {
+      ...dados,
+      prestadores: [...dados.prestadores.map((p) => trocados.get(p.id) || p), ...novos],
+    };
     setDados(proximo);
+    const partes = [
+      novos.length && `${novos.length} adicionado(s)`,
+      substituicoes.length && `${substituicoes.length} atualizado(s)`,
+    ].filter(Boolean);
     try {
       await publicar(proximo);
-      avisar('ok', `${itens.length} prestador(es) adicionados e site atualizado.`);
+      avisar('ok', `${partes.join(' e ')} e site atualizado.`);
     } catch (e) {
       avisar('erro', 'Prestadores adicionados, mas o site não foi atualizado: ' + e.message);
     }
